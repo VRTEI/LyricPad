@@ -15,16 +15,35 @@ document.addEventListener('click', function (e) {
   e.preventDefault(); e.stopPropagation();
   location.href = 'https://lyricpad.invalid/?w=' + encodeURIComponent(w);
 }, true);
-window.addEventListener('load', function () {
+window.lpSearch = function (q, noRedirect) {
+  var i = Array.prototype.find.call(document.querySelectorAll('input'), function (x) {
+    return /^(text|search|)$/.test(x.getAttribute('type') || '') && x.getClientRects().length;
+  });
+  if (!i) {
+    if (!noRedirect) location.href = 'https://rifme.net/#lp=' + encodeURIComponent(q);
+    return false;
+  }
+  i.focus(); i.value = q;
+  i.dispatchEvent(new Event('input', { bubbles: true }));
+  i.dispatchEvent(new Event('change', { bubbles: true }));
+  var btn = Array.prototype.find.call(document.querySelectorAll('button, input[type=submit], input[type=button]'), function (x) {
+    return /найти/i.test(x.value || x.textContent);
+  }) || (i.form && i.form.querySelector('[type=submit], button'));
+  if (btn) btn.click();
+  else if (i.form) i.form.requestSubmit();
+  else ['keydown', 'keypress', 'keyup'].forEach(function (n) {
+    i.dispatchEvent(new KeyboardEvent(n, { key: 'Enter', keyCode: 13, which: 13, bubbles: true }));
+  });
+  return true;
+};
+(function () {
   var q = new URLSearchParams(location.hash.slice(1)).get('lp');
   if (!q) return;
-  history.replaceState(null, '', location.pathname);
-  var i = document.querySelector('form input[type=text], form input[type=search], form input:not([type])');
-  if (!i) return;
-  i.value = q;
-  var b = i.form.querySelector('[type=submit], button');
-  if (b) b.click(); else i.form.requestSubmit();
-});
+  var tries = 0, timer = setInterval(function () {
+    if (document.readyState === 'loading') return;
+    if (window.lpSearch(q, true) || ++tries > 50) clearInterval(timer);
+  }, 200);
+})();
 )JS";
 
 struct Browser : WebBrowserComponent
@@ -44,6 +63,7 @@ struct Browser : WebBrowserComponent
         return Options().withBackend (Options::Backend::webview2)
             .withWinWebView2Options (Options::WinWebView2().withUserDataFolder (data))
             .withKeepPageLoadedWhenBrowserIsHidden()
+            .withNativeIntegrationEnabled()
             .withUserScript (String::fromUTF8 (pageScript));
     }
 };
@@ -154,15 +174,18 @@ struct Pad : Component, private Timer
     {
         auto w = query.getText().trim();
         if (w.isEmpty()) w = editor.getHighlightedText().trim();
-        if (w.isEmpty()) // последнее слово перед курсором
+        if (w.isEmpty()) // слово перед курсором
+            w = editor.getText().substring (0, editor.getCaretPosition());
+        auto parts = StringArray::fromTokens (w, " \r\n\t.,!?;:()[]\"", "");
+        parts.removeEmptyStrings();
+        if (parts.isEmpty())
         {
-            auto t = editor.getText().substring (0, editor.getCaretPosition()).trimEnd();
-            auto parts = StringArray::fromTokens (t, " \n\t.,!?;:()[]\"", "");
-            parts.removeEmptyStrings();
-            if (parts.size() > 0) w = parts[parts.size() - 1];
+            hint.setText (ru ("Сначала выдели слово или введи его в поле поиска."), dontSendNotification);
+            return;
         }
-        if (w.isNotEmpty())
-            web.goToURL ("https://rifme.net/?t=" + String (Time::getMillisecondCounter()) + "#lp=" + URL::addEscapeChars (w, true));
+        w = parts[parts.size() - 1];
+        hint.setText (ru ("Ищу рифмы: ") + w, dontSendNotification);
+        web.evaluateJavascript ("window.lpSearch(" + JSON::toString (var (w), true) + ")");
         query.clear();
     }
 
