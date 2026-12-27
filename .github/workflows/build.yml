@@ -1,0 +1,19 @@
+name: Build LyricPad
+on: [push, workflow_dispatch]
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: WebView2 SDK
+        run: nuget install Microsoft.Web.WebView2 -Version 1.0.2739.15 -OutputDirectory nuget
+      - name: Configure
+        shell: pwsh
+        run: cmake -B build -A x64 "-DJUCE_WEBVIEW2_PACKAGE_LOCATION=$($PWD.Path.Replace('\','/'))/nuget"
+      - name: Build
+        run: cmake --build build --config Release --parallel
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LyricPad-VST3
+          path: build/LyricPad_artefacts/Release/VST3/
+          if-no-files-found: error
